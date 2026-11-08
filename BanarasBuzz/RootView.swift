@@ -7,6 +7,8 @@ struct RootView: View {
     @StateObject private var state = AppState() // Kashi Assistant chat
     @StateObject private var store = BuzzStore()
     @Environment(\.scenePhase) private var scenePhase
+    /// Web page open in the in-app browser.
+    @State private var webLink: WebLink?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -31,6 +33,16 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: store.toast)
         .preferredColorScheme(.light)
+        // Every link the screens open goes through here: web pages open in the in-app browser
+        // so readers stay in the app; maps, stores and phone/mail links use the system.
+        .environment(\.openURL, OpenURLAction { url in
+            if opensOutsideApp(url) { return .systemAction }
+            webLink = WebLink(url: url)
+            return .handled
+        })
+        .fullScreenCover(item: $webLink) { link in
+            InAppBrowser(url: link.url) { webLink = nil }
+        }
         .sheet(isPresented: $state.chatOpen) { KashiChatSheet(state: state) }
         .task { await store.refresh() }
         // Data for the Kashi Assistant's answers.
@@ -81,14 +93,28 @@ struct RootView: View {
         store.go(.panchang)
     }
 
+    /// Opens the Kashi Assistant chat, or says it's coming soon while Features.assistant is off.
+    private func openChat() {
+        if Features.assistant { state.chatOpen = true } else { store.say("काशी असिस्टेंट जल्द आ रहा है") }
+    }
+
     @ViewBuilder
     private var screen: some View {
+        if !Features.isLive(store.route) {
+            ComingSoonView(route: store.route, store: store)
+        } else {
+            liveScreen
+        }
+    }
+
+    @ViewBuilder
+    private var liveScreen: some View {
         switch store.route {
         case .home: HomeScreen(store: store)
         case .news: NewsScreen(store: store)
         case .panchang: PanchangScreen(store: store)
-        case .explore: ExploreScreen(store: store, openChat: { state.chatOpen = true })
-        case .more: MoreScreen(store: store, openChat: { state.chatOpen = true })
+        case .explore: ExploreScreen(store: store, openChat: openChat)
+        case .more: MoreScreen(store: store, openChat: openChat)
         case .events: EventsScreen2(store: store)
         case .business: BusinessScreen(store: store)
         case .community: CommunityScreen(store: store)
