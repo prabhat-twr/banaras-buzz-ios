@@ -7,6 +7,8 @@ struct RootView: View {
     @StateObject private var state = AppState() // Kashi Assistant chat
     @StateObject private var store = BuzzStore()
     @Environment(\.scenePhase) private var scenePhase
+    /// Web page open in the in-app browser.
+    @State private var webLink: WebLink?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -31,6 +33,16 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: store.toast)
         .preferredColorScheme(.light)
+        // Every link the screens open goes through here: web pages open in the in-app browser
+        // so readers stay in the app; maps, stores and phone/mail links use the system.
+        .environment(\.openURL, OpenURLAction { url in
+            if opensOutsideApp(url) { return .systemAction }
+            webLink = WebLink(url: url)
+            return .handled
+        })
+        .fullScreenCover(item: $webLink) { link in
+            InAppBrowser(url: link.url) { webLink = nil }
+        }
         .sheet(isPresented: $state.chatOpen) { KashiChatSheet(state: state) }
         .task { await store.refresh() }
         // Data for the Kashi Assistant's answers.
