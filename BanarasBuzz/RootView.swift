@@ -16,6 +16,17 @@ struct RootView: View {
                 BuzzTabBar(store: store)
             }
             .background(BZ.cream.ignoresSafeArea())
+            // Reels-style Varanasi news Shorts, full screen over the tab bar.
+            .fullScreenCover(isPresented: Binding(
+                get: { store.playingShort != nil && !store.shorts.isEmpty },
+                set: { if !$0 { store.playingShort = nil } }
+            )) {
+                ShortsPlayer(
+                    shorts: store.shorts,
+                    start: min(max(store.playingShort ?? 0, 0), max(store.shorts.count - 1, 0)),
+                    onClose: { store.playingShort = nil }
+                )
+            }
 
             if !store.loaded && store.loading {
                 ProgressView().tint(BZ.saffron).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -30,6 +41,18 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: store.toast)
+        // Vertical swipe Varanasi news, full screen.
+        .fullScreenCover(isPresented: Binding(
+            get: { store.newsReel != nil && !varanasiNews(store.news).isEmpty },
+            set: { if !$0 { store.newsReel = nil } }
+        )) {
+            let list = varanasiNews(store.news)
+            NewsReels(
+                news: list,
+                start: min(max(store.newsReel ?? 0, 0), max(list.count - 1, 0)),
+                onClose: { store.newsReel = nil }
+            )
+        }
         .preferredColorScheme(.light)
         .sheet(isPresented: $state.chatOpen) { KashiChatSheet(state: state) }
         .task { await store.refresh() }
@@ -68,6 +91,8 @@ struct RootView: View {
             "home": .home, "news": .news, "panchang": .panchang, "explore": .explore, "more": .more,
             "events": .events, "business": .business, "community": .community, "year": .year,
         ]
+        if url.host == "reels" { store.playingShort = 0; return }
+        if url.host == "swipenews" { store.newsReel = 0; return }
         guard let host = url.host, let route = routes[host] else { return }
         if route == .panchang {
             let date = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value

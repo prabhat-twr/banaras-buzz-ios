@@ -46,6 +46,8 @@ struct HomeScreen: View {
                 }
                 .padding(.horizontal, 16)
 
+                ShortsRow(store: store)
+
                 Button { store.go(.community) } label: {
                     HStack(spacing: 12) {
                         Text("📍").font(.system(size: 22))
@@ -62,6 +64,11 @@ struct HomeScreen: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 16)
+
+                if !varanasiNews(store.news).isEmpty {
+                    NewsReelsButton { store.newsReel = 0 }
+                        .padding(.horizontal, 16)
+                }
 
                 let top = Array(store.news.prefix(5))
                 if !top.isEmpty {
@@ -143,6 +150,12 @@ struct NewsScreen: View {
 
         VStack(spacing: 0) {
             ScreenHeader(title: "Top News", onBack: { store.back() }) {
+                if !varanasiNews(store.news).isEmpty {
+                    Button { store.newsReel = 0 } label: {
+                        Text("📲").font(.system(size: 20)).frame(width: 40, height: 40)
+                    }
+                    .accessibilityLabel("स्वाइप करके पढ़ें")
+                }
                 Button { searching.toggle(); if !searching { query = "" } } label: {
                     Image(systemName: searching ? "xmark" : "magnifyingglass").foregroundColor(BZ.ink).frame(width: 40, height: 40)
                 }

@@ -15,6 +15,34 @@ struct BuzzNews: Identifiable, Hashable {
     let firstSeen: Date?
 }
 
+/// A Varanasi news YouTube Short (shorts.json, refreshed every 4 hours by the fetch-shorts workflow).
+struct BuzzShort: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let channel: String
+    let thumbnail: String?
+    let views: Int
+    let published: Date?
+    var watchURL: URL? { URL(string: "https://www.youtube.com/shorts/\(id)") }
+}
+
+/// Varanasi stories only, newest first, for the vertical swipe news view.
+func varanasiNews(_ news: [BuzzNews]) -> [BuzzNews] {
+    news.filter { $0.cityId == "varanasi" }
+        .sorted { ($0.firstSeen ?? .distantPast) > ($1.firstSeen ?? .distantPast) }
+}
+
+/// "1.5K" / "2M" style view counts.
+func compactViews(_ n: Int) -> String {
+    func f(_ v: Double, _ suffix: String) -> String {
+        let s = String(format: "%.1f", v)
+        return (s.hasSuffix(".0") ? String(s.dropLast(2)) : s) + suffix
+    }
+    if n >= 1_000_000 { return f(Double(n) / 1_000_000, "M") }
+    if n >= 1_000 { return f(Double(n) / 1_000, "K") }
+    return "\(n)"
+}
+
 struct BuzzEvent: Identifiable, Hashable {
     let id: String
     let name: String
@@ -55,6 +83,11 @@ func timeAgoHi(_ date: Date?) -> String {
 final class BuzzStore: ObservableObject {
     @Published var news: [BuzzNews] = []
     @Published var events: [BuzzEvent] = []
+    @Published var shorts: [BuzzShort] = []
+    /// Index into `shorts` playing full screen (reels); nil when closed.
+    @Published var playingShort: Int?
+    /// Index into `varanasiNews(news)` shown in the swipe news view; nil when closed.
+    @Published var newsReel: Int?
     @Published var today: PDay?
     @Published var nextDays: [String: PDay] = [:]
     @Published var observances: [PObservance] = []
@@ -164,7 +197,8 @@ final class BuzzStore: ObservableObject {
         loadedAt = Date()
         loadedFor = pkTodayKey()
         let names = ["news.json", "manual-news.json", "events.json", "manual-events.json", "hidden.json",
-                     "varanasi-panchang-days.json", "varanasi-panchang-daily.json", "varanasi-panchang-calendar.json"]
+                     "varanasi-panchang-days.json", "varanasi-panchang-daily.json", "varanasi-panchang-calendar.json",
+                     "shorts.json"]
         var files: [String: Data] = [:]
         var anyOffline = false
         await withTaskGroup(of: (String, Data?, Bool).self) { group in
@@ -192,6 +226,8 @@ final class BuzzStore: ObservableObject {
         events = (parseEvents(files["events.json"]) + parseEvents(files["manual-events.json"]))
             .filter { !hiddenEvents.contains($0.id) }
             .sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
+
+        shorts = parseShorts(files["shorts.json"])
 
         let days = parsePDays(pkJSON(files["varanasi-panchang-days.json"]))
         nextDays = days
@@ -281,6 +317,20 @@ final class BuzzStore: ObservableObject {
                 firstSeen: pkParseIso(o["firstSeenAt"])
             )
         }
+    }
+
+    private func parseShorts(_ data: Data?) -> [BuzzShort] {
+        guard let root = pkJSON(data) as? [String: Any], let arr = root["shorts"] as? [[String: Any]] else { return [] }
+        var seen = Set<String>()
+        return arr.compactMap { o -> BuzzShort? in
+            guard let id = str(o, "id"), seen.insert(id).inserted else { return nil }
+            return BuzzShort(
+                id: id, title: str(o, "title") ?? "", channel: str(o, "channel") ?? "",
+                thumbnail: str(o, "thumbnail"), views: (o["views"] as? Int) ?? 0,
+                published: pkParseIso(o["publishedAt"])
+            )
+        }
+        .sorted { ($0.published ?? .distantPast) > ($1.published ?? .distantPast) }
     }
 
     private func parseEvents(_ data: Data?) -> [BuzzEvent] {

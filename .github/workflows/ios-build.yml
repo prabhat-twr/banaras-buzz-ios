@@ -73,7 +73,7 @@ jobs:
             sleep 12
             xcrun simctl io "$UDID" screenshot "screenshots/$name.png"
           }
-          for r in home news panchang year events business explore community more; do
+          for r in home news panchang year events business explore community more reels swipenews; do
             shot "$r" -screenshotRoute "$r"
           done
           shot panchang-diwali -screenshotRoute panchang -screenshotDate 2026-11-08
