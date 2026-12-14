@@ -3,6 +3,36 @@ import Foundation
 
 private let geminiURL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
 
+/// Free-tier cap: at most 20 Gemini answers per phone per day (IST). After that the chat uses
+/// the offline assistant until tomorrow.
+enum GeminiQuota {
+    static let dailyLimit = 20
+    private static let dayKey = "gemini_quota_day"
+    private static let countKey = "gemini_quota_count"
+
+    private static var today: String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let c = cal.dateComponents([.year, .month, .day], from: Date())
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    static var used: Int {
+        let d = UserDefaults.standard
+        return d.string(forKey: dayKey) == today ? d.integer(forKey: countKey) : 0
+    }
+
+    static var remaining: Int { max(dailyLimit - used, 0) }
+
+    static var isEnabled: Bool { !Secrets.geminiAPIKey.isEmpty }
+
+    static func consume() {
+        let next = used + 1
+        UserDefaults.standard.set(today, forKey: dayKey)
+        UserDefaults.standard.set(next, forKey: countKey)
+    }
+}
+
 /// Optional "real AI" path for the Kashi Assistant chat, used only when a Gemini API key is
 /// present in Config/Secrets.swift (gitignored — never hardcoded or committed; see
 /// Config/Secrets.example.swift for the template, and .github/workflows/ios-build.yml for how
@@ -18,19 +48,20 @@ func fetchGeminiReply(
 ) async -> String? {
     let apiKey = Secrets.geminiAPIKey
     guard !apiKey.isEmpty else { return nil }
-    guard let url = URL(string: "\(geminiURL)?key=\(apiKey)") else { return nil }
+    guard let url = URL(string: geminiURL) else { return nil }
 
     let systemPrompt = buildGeminiSystemPrompt(lang: lang, panchang: panchang, upcomingObservances: upcomingObservances, liveEvents: liveEvents)
     let body: [String: Any] = [
         "systemInstruction": ["parts": [["text": systemPrompt]]],
         "contents": [["role": "user", "parts": [["text": question]]]],
-        "generationConfig": ["temperature": 0.6, "maxOutputTokens": 300],
+        "generationConfig": ["temperature": 0.6, "maxOutputTokens": 1024],
     ]
     guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return nil }
 
-    var request = URLRequest(url: url, timeoutInterval: 15)
+    var request = URLRequest(url: url, timeoutInterval: 30)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
     request.httpBody = bodyData
 
     do {
@@ -39,7 +70,7 @@ func fetchGeminiReply(
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         guard let candidates = root["candidates"] as? [[String: Any]], let first = candidates.first else { return nil }
         guard let content = first["content"] as? [String: Any], let parts = content["parts"] as? [[String: Any]] else { return nil }
-        let text = parts.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = parts.filter { ($0["thought"] as? Bool) != true }.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : text
     } catch {
         return nil

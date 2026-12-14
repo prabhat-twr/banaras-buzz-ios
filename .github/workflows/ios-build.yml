@@ -25,18 +25,17 @@ jobs:
           sudo xcode-select -s "$LATEST_XCODE"
           xcodebuild -version
 
-      - name: Generate placeholder Secrets.swift
+      - name: Generate Secrets.swift
         # The real Secrets.swift (Gemini API key, used by the optional AI chat path) is
         # gitignored and lives only on the developer's own machine, since this repo is public.
         # CI needs *some* file at that path to compile against, so it writes an empty-key stub
         # here — the app just falls back to its offline rule-based assistant in this build.
         run: |
           mkdir -p BanarasBuzz/Config
-          cat > BanarasBuzz/Config/Secrets.swift << 'EOF'
-          enum Secrets {
-              static let geminiAPIKey: String = ""
-          }
-          EOF
+          # GEMINI_API_KEY (optional GitHub secret) turns on the Gemini chat, capped at 20
+          # answers per phone per day. Use a free-tier key from a project without billing.
+          KEY="${GEMINI_API_KEY//[^A-Za-z0-9_-]/}"
+          printf 'enum Secrets {\n    static let geminiAPIKey: String = "%s"\n}\n' "$KEY" > BanarasBuzz/Config/Secrets.swift
 
       - name: Install XcodeGen
         run: brew install xcodegen

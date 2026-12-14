@@ -114,19 +114,25 @@ struct KashiChatSheet: View {
             // Config/Secrets.swift — see Data/GeminiRepository.swift); fall back to the
             // instant offline rule-based assistant on any failure (no key, no network, bad
             // response).
-            let aiReply = await fetchGeminiReply(
-                question: trimmed,
-                lang: lang,
-                panchang: panchang,
-                upcomingObservances: observances,
-                liveEvents: events
-            )
+            // Free-tier cap: 20 AI answers a day per phone, then the offline assistant.
+            let quotaLeft = GeminiQuota.remaining > 0
+            var aiReply: String? = nil
+            if quotaLeft {
+                aiReply = await fetchGeminiReply(
+                    question: trimmed,
+                    lang: lang,
+                    panchang: panchang,
+                    upcomingObservances: observances,
+                    liveEvents: events
+                )
+            }
             let reply: String
             if let aiReply {
+                GeminiQuota.consume()
                 reply = aiReply
             } else {
                 try? await Task.sleep(nanoseconds: 300_000_000)
-                reply = answerKashiQuestion(
+                let offline = answerKashiQuestion(
                     question: trimmed,
                     lang: lang,
                     panchang: panchang,
@@ -134,6 +140,13 @@ struct KashiChatSheet: View {
                     liveEvents: events,
                     now: now
                 )
+                if GeminiQuota.isEnabled && !quotaLeft {
+                    reply = (lang == .hi
+                        ? "(आज के \(GeminiQuota.dailyLimit) AI सवाल पूरे हो गए, कल फिर पूछिए 🙏)\n\n"
+                        : "(Today's \(GeminiQuota.dailyLimit) AI questions are used up, try again tomorrow 🙏)\n\n") + offline
+                } else {
+                    reply = offline
+                }
             }
             state.chatMessages.append(ChatMessage(id: UUID().uuidString, role: .bot, text: reply))
             state.chatThinking = false
